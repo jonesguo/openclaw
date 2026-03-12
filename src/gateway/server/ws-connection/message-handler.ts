@@ -674,6 +674,7 @@ export function attachGatewayWsMessageHandler(params: {
           isLocalClient,
           hasBrowserOriginHeader,
           sharedAuthOk,
+          authOk,
           authMethod,
         });
         const skipPairing =
