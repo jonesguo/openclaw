@@ -17,6 +17,46 @@ import { getActivePluginRegistry } from "../plugins/runtime.js";
 export const INTERNAL_MESSAGE_CHANNEL = "webchat" as const;
 export type InternalMessageChannel = typeof INTERNAL_MESSAGE_CHANNEL;
 
+/**
+ * Sentinel channel used when sessions_send injects a message into a target
+ * session. Distinct from INTERNAL_MESSAGE_CHANNEL so that resolveLastChannelRaw
+ * does NOT flip the receiver's route to webchat. Instead it falls through to
+ * the persisted external channel, preserving the receiver's established route.
+ */
+export const INTER_SESSION_CHANNEL = "inter_session" as const;
+export type InterSessionChannel = typeof INTER_SESSION_CHANNEL;
+
+/**
+ * Channel IDs that are reserved for internal OpenClaw routing.
+ * No plugin may register a channel with these IDs — doing so would shadow
+ * a sentinel value and silently break cross-session message delivery.
+ * Checked in both plugin install (validatePluginId) and runtime channel
+ * registration (registerChannel) to cover all registration paths.
+ */
+const RESERVED_CHANNEL_IDS: ReadonlySet<string> = new Set([
+  INTER_SESSION_CHANNEL,
+  INTERNAL_MESSAGE_CHANNEL,
+]);
+
+export function isReservedChannelId(raw?: string | null): boolean {
+  const normalized = raw?.trim().toLowerCase();
+  return Boolean(normalized) && RESERVED_CHANNEL_IDS.has(normalized);
+}
+
+export function listReservedChannelIds(): string[] {
+  return Array.from(RESERVED_CHANNEL_IDS);
+}
+
+export function isInterSessionChannel(raw?: string | null): boolean {
+  // Guard against collision with real deliverable plugin channels: a plugin
+  // could theoretically register a channel named "inter_session", which must
+  // not be silently treated as our sentinel.
+  if (raw?.trim().toLowerCase() !== INTER_SESSION_CHANNEL) {
+    return false;
+  }
+  return !isDeliverableMessageChannel(INTER_SESSION_CHANNEL);
+}
+
 const MARKDOWN_CAPABLE_CHANNELS = new Set<string>([
   "slack",
   "telegram",
@@ -57,8 +97,8 @@ export function normalizeMessageChannel(raw?: string | null): string | undefined
   if (!normalized) {
     return undefined;
   }
-  if (normalized === INTERNAL_MESSAGE_CHANNEL) {
-    return INTERNAL_MESSAGE_CHANNEL;
+  if (isReservedChannelId(normalized)) {
+    return normalized;
   }
   const builtIn = normalizeChatChannelId(normalized);
   if (builtIn) {
@@ -97,8 +137,15 @@ export const listDeliverableMessageChannels = (): ChannelId[] =>
 
 export type DeliverableMessageChannel = ChannelId;
 
-export type GatewayMessageChannel = DeliverableMessageChannel | InternalMessageChannel;
+export type GatewayMessageChannel =
+  | DeliverableMessageChannel
+  | InternalMessageChannel
+  | InterSessionChannel;
 
+// NOTE: INTER_SESSION_CHANNEL is intentionally excluded from the runtime list.
+// It exists in the GatewayMessageChannel type so internal tools can use it,
+// but it must not be accepted from external RPC callers or the delivery path.
+// isGatewayMessageChannel("inter_session") → false by design.
 export const listGatewayMessageChannels = (): GatewayMessageChannel[] => [
   ...listDeliverableMessageChannels(),
   INTERNAL_MESSAGE_CHANNEL,
