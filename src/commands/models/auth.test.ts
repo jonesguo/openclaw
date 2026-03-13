@@ -172,7 +172,7 @@ describe("modelsAuthLoginCommand", () => {
       "openai-codex",
       expect.any(Object),
       "/tmp/openclaw/agents/main",
-      { syncSiblingAgents: true },
+      { syncSiblingAgents: true, replaceExisting: false },
     );
     expect(mocks.resolvePluginProviders).not.toHaveBeenCalled();
     expect(lastUpdatedConfig?.auth?.profiles?.["openai-codex:user@example.com"]).toMatchObject({
@@ -203,6 +203,29 @@ describe("modelsAuthLoginCommand", () => {
 
     await expect(modelsAuthLoginCommand({ provider: "anthropic" }, runtime)).rejects.toThrow(
       "No provider plugins found.",
+    );
+  });
+
+  it("warns that --replace only applies to built-in openai-codex login", async () => {
+    const runtime = createRuntime();
+    mocks.resolvePluginProviders.mockReturnValue([
+      {
+        id: "plugin-provider",
+        label: "Plugin Provider",
+        auth: [
+          {
+            id: "oauth",
+            label: "OAuth",
+            run: vi.fn(async () => ({ profiles: [], defaultModel: undefined })),
+          },
+        ],
+      },
+    ]);
+
+    await modelsAuthLoginCommand({ provider: "plugin-provider", replace: true }, runtime);
+
+    expect(runtime.log).toHaveBeenCalledWith(
+      "Note: --replace only affects built-in --provider openai-codex login; plugin providers manage overwrites themselves.",
     );
   });
 
